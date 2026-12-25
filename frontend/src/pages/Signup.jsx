@@ -73,7 +73,7 @@ function Signup() {
       toast.success('Account created successfully!');
       navigate('/dashboard');
     } catch (error) {
-      setOtpError('Invalid code.');
+      setOtpError(error.response?.data?.message || 'Invalid or expired code.');
     } finally {
       setIsVerifyingOtp(false);
     }

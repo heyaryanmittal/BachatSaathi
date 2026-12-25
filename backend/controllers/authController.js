@@ -20,8 +20,18 @@ const generateToken = (userId) => {
 
 exports.signupRequestOtp = async (req, res) => {
   try {
-    const { name, email: rawEmail, password } = req.body;
+    const { name: rawName, email: rawEmail } = req.body;
+    const name = String(rawName || '').trim();
     const email = String(rawEmail || '').toLowerCase().trim();
+
+    if (!name || name.length < 2) {
+      return res.status(400).json({ status: 'error', message: 'Please enter a valid name.' });
+    }
+
+    if (!/^\S+@\S+\.\S+$/.test(email)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid email format' });
+    }
+
     const existingUser = await User.findOne({ email });
     
     if (existingUser && existingUser.passwordHash) {
@@ -31,24 +41,22 @@ exports.signupRequestOtp = async (req, res) => {
       });
     }
 
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
-      return res.status(400).json({ status: 'error', message: 'Invalid email format' });
-    }
-
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const expiry = new Date(Date.now() + 10 * 60 * 1000); 
 
-    let user = await User.findOne({ email });
-    if (!user) {
-      user = new User({ name, email, passwordHash: '', signupOTP: otp, signupOTPExpiry: expiry });
-    } else {
-      user.signupOTP = otp;
-      user.signupOTPExpiry = expiry;
-    }
+    const isNewUser = !existingUser;
+    const user = existingUser || new User({ name, email, passwordHash: '' });
+    user.name = name;
+    user.signupOTP = otp;
+    user.signupOTPExpiry = expiry;
     await user.save();
 
     const emailResult = await sendSignupOtpEmail(email, { name, otp });
     if (!emailResult.ok) {
+      logger.error(`Failed to send signup OTP email to ${email}: ${emailResult.error}`);
+      if (isNewUser) {
+        await User.deleteOne({ _id: user._id });
+      }
       return res.status(400).json({ status: 'error', message: 'Failed to send OTP. Please check your email address.' });
     }
 
@@ -61,8 +69,12 @@ exports.signupRequestOtp = async (req, res) => {
 
 exports.signupVerifyOtp = async (req, res) => {
   try {
-    const { name, email: rawEmail, password, otp } = req.body;
+    const { name: rawName, email: rawEmail, password, otp } = req.body;
+    const name = String(rawName || '').trim();
     const email = String(rawEmail || '').toLowerCase().trim();
+    if (!name || !email || !password || !otp) {
+      return res.status(400).json({ status: 'error', message: 'Name, email, password, and OTP are required.' });
+    }
     const user = await User.findOne({ email });
 
     if (!user || !user.signupOTP || !user.signupOTPExpiry) {
@@ -114,7 +126,11 @@ exports.send2FAOtp = async (req, res) => {
     user.twoFAOTP = otp;
     user.twoFAOTPExpiry = expiry;
     await user.save();
-    await send2FAOtpEmail(user.email, { name: user.name, otp });
+    const emailResult = await send2FAOtpEmail(user.email, { name: user.name, otp });
+    if (!emailResult.ok) {
+      logger.error(`Failed to send 2FA setup OTP email to ${user.email}: ${emailResult.error}`);
+      return res.status(400).json({ status: 'error', message: 'Failed to send OTP email. Please try again.' });
+    }
     res.json({ status: 'success', message: 'OTP sent to your email.' });
   } catch (error) {
     res.status(500).json({ status: 'error', message: 'Failed to send OTP', error: error.message });
@@ -202,6 +218,12 @@ exports.login = async (req, res) => {
   try {
     const { email: rawEmail, password } = req.body;
     const email = String(rawEmail || '').toLowerCase().trim();
+    if (!email || !password) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Email and password are required'
+      });
+    }
     logger.info(`Login attempt for email: ${email}`);
     
     const user = await User.findOne({ email });
@@ -237,7 +259,14 @@ exports.login = async (req, res) => {
       user.twoFAOTP = otp;
       user.twoFAOTPExpiry = expiry;
       await user.save();
-      await send2FAOtpEmail(user.email, { name: user.name, otp });
+      const emailResult = await send2FAOtpEmail(user.email, { name: user.name, otp });
+      if (!emailResult.ok) {
+        logger.error(`Failed to send 2FA login OTP email to ${user.email}: ${emailResult.error}`);
+        return res.status(500).json({
+          status: 'error',
+          message: 'Failed to send 2FA verification code. Please try again.'
+        });
+      }
       return res.status(200).json({
         status: 'require-2fa',
         message: '2FA enabled. OTP sent to email.',
@@ -274,6 +303,9 @@ exports.login2FAVerify = async (req, res) => {
   try {
     const { email: rawEmail, otp } = req.body;
     const email = String(rawEmail || '').toLowerCase().trim();
+    if (!email || !otp) {
+      return res.status(400).json({ status: 'error', message: 'Email and OTP are required' });
+    }
     const user = await User.findOne({ email });
     if (!user) return res.status(401).json({ status: 'error', message: 'Invalid credentials' });
     if (!user.is2FAEnabled) return res.status(400).json({ status: 'error', message: '2FA not enabled for this user' });
@@ -472,10 +504,17 @@ exports.forgotPasswordRequestOtp = async (req, res) => {
     const user = await User.findOne({ email });
 
     // Strict requirement: Only for registered emails
-    if (!user || !user.passwordHash) {
+    if (!user) {
       return res.status(404).json({
         status: 'error',
         message: 'This email is not registered with us. Please check your email or signup.'
+      });
+    }
+
+    if (!user.passwordHash) {
+      return res.status(400).json({
+        status: 'error',
+        message: 'Account signup was not completed. Please sign up again to verify your email.'
       });
     }
 

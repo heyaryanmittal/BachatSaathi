@@ -27,8 +27,10 @@ function Login() {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotOtp, setForgotOtp] = useState('');
   const [forgotOtpError, setForgotOtpError] = useState('');
+  const [pendingCredentials, setPendingCredentials] = useState(null);
+  const [showAuthError, setShowAuthError] = useState(false);
 
-  const { login, verify2FA } = useAuth();
+  const { login, verify2FA, error: authError } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -42,19 +44,43 @@ function Login() {
   // Login Submit
   const handleLoginSubmit = async (data) => {
     setError('');
+    setShowAuthError(false);
     setIsLoading(true);
     try {
       const result = await login(data.email, data.password);
       
       if (result && result.require2FA === true) {
         setPendingEmail(data.email);
+        setPendingCredentials({ email: data.email, password: data.password });
         setStep('otp');
       } else if (result && typeof result === 'object' && result.email) {
         const from = location.state?.from?.pathname || '/dashboard';
         navigate(from, { replace: true });
+      } else if (result === false) {
+        setShowAuthError(true);
       }
     } catch (err) {
       setError('An unexpected error occurred. Please refresh and try again.');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 2FA Resend OTP
+  const handleResend2FAOtp = async () => {
+    if (!pendingCredentials) {
+      setOtpError('Session expired. Please log in again.');
+      return;
+    }
+    setOtpError('');
+    setIsLoading(true);
+    try {
+      const result = await login(pendingCredentials.email, pendingCredentials.password);
+      if (result && result.require2FA === true) {
+        toast.success('New verification code sent to your email.');
+      }
+    } catch (err) {
+      setOtpError('Failed to resend OTP. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -73,11 +99,12 @@ function Login() {
     try {
       const user = await verify2FA(pendingEmail, otp);
       if (user) {
+        setPendingCredentials(null);
         const from = location.state?.from?.pathname || '/dashboard';
         navigate(from, { replace: true });
       }
     } catch (err) {
-      setOtpError('Invalid or expired OTP. Please try again.');
+      setOtpError(err.response?.data?.message || 'Invalid or expired OTP. Please try again.');
     } finally {
       setIsLoading(false);
     }
@@ -173,9 +200,11 @@ function Login() {
     setStep('credentials');
     setOtp('');
     setOtpError('');
+    setPendingCredentials(null);
     setForgotOtp('');
     setForgotOtpError('');
     setError('');
+    setShowAuthError(false);
   };
 
   return (
@@ -224,9 +253,9 @@ function Login() {
               </div>
 
               <form className="space-y-6" onSubmit={handleSubmitLogin(handleLoginSubmit)}>
-                {error && (
+                {(error || (showAuthError && authError)) && (
                   <div className="bg-rose-50 text-rose-600 p-4 rounded-xl text-xs font-bold border border-rose-100 dark:bg-rose-900/10 dark:border-rose-800">
-                    {error}
+                    {error || authError}
                   </div>
                 )}
                 
@@ -267,6 +296,7 @@ function Login() {
                     type="button"
                     onClick={() => {
                       setError('');
+                      setShowAuthError(false);
                       setStep('forgot_email');
                     }}
                     className="text-xs font-bold text-primary hover:underline transition-colors"
@@ -341,7 +371,7 @@ function Login() {
                 </Button>
 
                 <p className="text-center text-xs font-bold text-muted-foreground italic">
-                  Didn't receive the code? <button type="button" onClick={handleLoginSubmit} className="text-primary hover:underline">Resend code</button>
+                  Didn't receive the code? <button type="button" onClick={handleResend2FAOtp} disabled={isLoading} className="text-primary hover:underline">Resend code</button>
                 </p>
               </form>
             </div>
