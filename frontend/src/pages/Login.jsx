@@ -35,9 +35,15 @@ function Login() {
   const location = useLocation();
 
   // Form hooks
-  const { register: registerLogin, handleSubmit: handleSubmitLogin, formState: { errors: loginErrors } } = useForm();
-  const { register: registerForgotEmail, handleSubmit: handleSubmitForgotEmail, formState: { errors: forgotEmailErrors } } = useForm();
-  const { register: registerResetPass, handleSubmit: handleSubmitResetPass, watch: watchReset, formState: { errors: resetPassErrors } } = useForm();
+  const { register: registerLogin, handleSubmit: handleSubmitLogin, reset: resetLogin, formState: { errors: loginErrors } } = useForm({
+    defaultValues: { email: '', password: '' }
+  });
+  const { register: registerForgotEmail, handleSubmit: handleSubmitForgotEmail, reset: resetForgotEmail, formState: { errors: forgotEmailErrors } } = useForm({
+    defaultValues: { email: '' }
+  });
+  const { register: registerResetPass, handleSubmit: handleSubmitResetPass, watch: watchReset, reset: resetResetPass, formState: { errors: resetPassErrors } } = useForm({
+    defaultValues: { newPassword: '', confirmPassword: '' }
+  });
 
   const newPasswordValue = watchReset('newPassword');
 
@@ -141,6 +147,9 @@ function Login() {
     setIsLoading(true);
     try {
       await api.post('/auth/forgot-password/verify-otp', { email: forgotEmail, otp: forgotOtp });
+      resetResetPass({ newPassword: '', confirmPassword: '' });
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       toast.success('Code verified! Enter your new password.');
       setStep('forgot_reset');
     } catch (err) {
@@ -183,10 +192,18 @@ function Login() {
         otp: forgotOtp,
         newPassword: data.newPassword
       });
-      toast.success('Password updated successfully! Log in with your new password.');
-      setStep('credentials');
+      toast.success('Password reset successfully! Please log in with your email and new password.');
+      resetLogin({ email: '', password: '' });
+      resetForgotEmail({ email: '' });
+      resetResetPass({ newPassword: '', confirmPassword: '' });
+      setForgotEmail('');
       setForgotOtp('');
+      setForgotOtpError('');
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      setShowAuthError(false);
       setError('');
+      setStep('credentials');
     } catch (err) {
       const msg = err.response?.data?.message || 'Failed to update password.';
       setError(msg);
@@ -201,8 +218,13 @@ function Login() {
     setOtp('');
     setOtpError('');
     setPendingCredentials(null);
+    setForgotEmail('');
     setForgotOtp('');
     setForgotOtpError('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+    resetForgotEmail({ email: '' });
+    resetResetPass({ newPassword: '', confirmPassword: '' });
     setError('');
     setShowAuthError(false);
   };
@@ -252,7 +274,7 @@ function Login() {
                 <p className="text-muted-foreground font-medium italic">Secure access to your BachatSaathi account.</p>
               </div>
 
-              <form className="space-y-6" onSubmit={handleSubmitLogin(handleLoginSubmit)}>
+              <form key="login-form" className="space-y-6" onSubmit={handleSubmitLogin(handleLoginSubmit)}>
                 {(error || (showAuthError && authError)) && (
                   <div className="bg-rose-50 text-rose-600 p-4 rounded-xl text-xs font-bold border border-rose-100 dark:bg-rose-900/10 dark:border-rose-800">
                     {error || authError}
@@ -260,10 +282,12 @@ function Login() {
                 )}
                 
                 <Input
+                  key="login-email"
                   label="Email"
                   id="login-email"
                   name="email"
                   type="email"
+                  autoComplete="email"
                   placeholder="name@gmail.com"
                   {...registerLogin('email', { required: 'Email required' })}
                   error={loginErrors.email?.message}
@@ -271,10 +295,12 @@ function Login() {
                 
                 <div className="relative">
                   <Input
+                    key="login-password"
                     label="Password"
                     id="login-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
                     placeholder="••••••••"
                     {...registerLogin('password', { required: 'Password required' })}
                     error={loginErrors.password?.message}
@@ -297,6 +323,14 @@ function Login() {
                     onClick={() => {
                       setError('');
                       setShowAuthError(false);
+                      setShowPassword(false);
+                      setShowConfirmPassword(false);
+                      resetLogin({ email: '', password: '' });
+                      resetForgotEmail({ email: '' });
+                      resetResetPass({ newPassword: '', confirmPassword: '' });
+                      setForgotEmail('');
+                      setForgotOtp('');
+                      setForgotOtpError('');
                       setStep('forgot_email');
                     }}
                     className="text-xs font-bold text-primary hover:underline transition-colors"
@@ -513,12 +547,14 @@ function Login() {
                 </div>
               )}
 
-              <form className="space-y-5" onSubmit={handleSubmitResetPass(handleResetPassSubmit)}>
+              <form key="forgot-reset-form" className="space-y-5" onSubmit={handleSubmitResetPass(handleResetPassSubmit)}>
                 <div className="relative">
                   <Input
+                    key="forgot-new-password"
                     label="New Password"
                     id="forgot-new-password"
                     type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     placeholder="••••••••"
                     {...registerResetPass('newPassword', { 
                       required: 'New password required',
@@ -540,9 +576,11 @@ function Login() {
 
                 <div className="relative">
                   <Input
+                    key="forgot-confirm-password"
                     label="Confirm New Password"
                     id="forgot-confirm-password"
                     type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
                     placeholder="••••••••"
                     {...registerResetPass('confirmPassword', { 
                       required: 'Confirm password required',
@@ -568,7 +606,7 @@ function Login() {
                   loading={isLoading}
                   loadingText="SAVING PASSWORD"
                 >
-                  Reset Password & Log In
+                  Reset the Password
                   <CheckCircle2 className="ml-2 w-5 h-5 group-hover:scale-110 transition-transform" />
                 </Button>
               </form>

@@ -33,8 +33,11 @@ function ForgotPassword() {
     register: registerReset, 
     handleSubmit: handleSubmitReset, 
     watch, 
+    reset: resetPasswordForm,
     formState: { errors: resetErrors } 
-  } = useForm();
+  } = useForm({
+    defaultValues: { newPassword: '', confirmPassword: '' }
+  });
 
   const newPassword = watch('newPassword');
 
@@ -70,6 +73,9 @@ function ForgotPassword() {
     setIsLoading(true);
     try {
       await api.post('/auth/forgot-password/verify-otp', { email, otp });
+      resetPasswordForm({ newPassword: '', confirmPassword: '' });
+      setShowPassword(false);
+      setShowConfirmPassword(false);
       toast.success('Code verified! Now create your new password.');
       setStep(3);
     } catch (err) {
@@ -112,7 +118,10 @@ function ForgotPassword() {
         otp,
         newPassword: data.newPassword
       });
-      toast.success('Password updated successfully! Redirecting to login...');
+      resetPasswordForm({ newPassword: '', confirmPassword: '' });
+      setShowPassword(false);
+      setShowConfirmPassword(false);
+      toast.success('Password reset successfully! Please log in with your email and new password.');
       setTimeout(() => {
         navigate('/login', { replace: true });
       }, 1500);
@@ -347,7 +356,7 @@ function ForgotPassword() {
                 loading={isLoading}
                 loadingText="UPDATING PASSWORD"
               >
-                Reset Password & Log In
+                Reset the Password
                 <CheckCircle2 className="ml-2 w-5 h-5 group-hover:scale-110 transition-transform" />
               </Button>
             </form>
